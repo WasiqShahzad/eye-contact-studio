@@ -9,7 +9,7 @@ function Run-Native([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed (exit $LASTEXITCODE). Read the error above." }
 }
 if (-not [Environment]::Is64BitOperatingSystem -or $env:OS -ne 'Windows_NT') { throw 'Windows x64 is required.' }
-Write-Host "Eye Contact Studio | Guided setup`nVersion 1.0.0`nProject: $root" -ForegroundColor Cyan
+Write-Host "Eye Contact Studio | Guided setup`nVersion 2.0.0`nProject: $root" -ForegroundColor Cyan
 foreach ($name in @('py', 'git', 'cmake', 'pwsh')) { if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "$name is missing. Install the prerequisites in README.md, then open a new terminal." } }
 Run-Native 'git' @('lfs', 'version')
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'

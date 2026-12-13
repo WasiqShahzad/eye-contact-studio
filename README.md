@@ -1,60 +1,104 @@
 <p align="center"><img src="data/Icon.png" width="90" alt="Eye Contact Studio icon"></p>
 <h1 align="center">Eye Contact Studio</h1>
-<p align="center">Version 1.0.0 · Windows x64 · Local gaze correction<br>By Wasiq Shahzad Kamboh</p>
-<p align="center"><a href="#installation-from-scratch">Install</a> · <a href="#usage">Use the app</a> · <a href="#troubleshooting">Troubleshoot</a> · <a href="PUBLISHING.md">Publish</a></p>
+<p align="center">Version 2.0.0 · Windows x64 · Local gaze correction<br>By Wasiq Shahzad Kamboh · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="#installation-from-scratch">Install</a> · <a href="#usage">Use the app</a> · <a href="#whats-new-in-version-200">What's new in 2.0.0</a> · <a href="#troubleshooting">Troubleshoot</a> · <a href="PUBLISHING.md">Publish</a></p>
 
-Eye Contact Studio is a desktop application for correcting eye contact in recorded video. It integrates NVIDIA Maxine gaze redirection with FFmpeg for media preparation, source-bitrate-targeted export and audio restoration. Select a recording, process it locally and review an MP4. No proprietary model weights or credentials are included in this source distribution.
+Eye Contact Studio corrects eye contact in recorded video, locally on your own GPU. It wraps NVIDIA Maxine gaze redirection with FFmpeg media preparation, source-bitrate-targeted export and original-audio restoration — videos longer than ~90 seconds are cut into roughly one-minute segments and corrected **in parallel**, so work starts almost immediately instead of after a whole-video conversion. Select a recording, process it, review the MP4. Your original file is never modified.
+
+> **This is a source distribution, not a standalone installer.** No NVIDIA model weights, SDK binaries or credentials are included — each user downloads the SDK and models with their own (free) NVIDIA Developer Program account, per NVIDIA's licence terms. Setup is guided and takes one sitting; see [Installation](#installation-from-scratch). A compatible NVIDIA Tensor Core GPU is required.
 
 ![Studio workspace](data/screenshots/studio.png)
-*Actual interface rendered in Chromium with a simulated desktop bridge. Not a GPU inference demonstration.*
+*Actual interface rendered in Chromium with a simulated desktop bridge; the preview frame is from the author's own recording. Not a GPU inference demonstration.*
 
-> **Release status:** 1.0.0 is the first intended public version. The author reported successful processing with an earlier build and SDK Core 1.2.0.0. This exact package, its updated native flags, Ut Video codec and fresh Windows installation still require a real GPU test. See the acceptance checklist before publishing. This is not a standalone EXE installer.
+## Contents
 
-## What you get
+- [What's new in version 2.0.0](#whats-new-in-version-200)
+- [Features](#features)
+- [System requirements](#system-requirements)
+- [Installation from scratch](#installation-from-scratch)
+- [Usage](#usage)
+- [Settings reference](#settings-reference)
+- [Workflow and algorithms](#workflow-and-algorithms)
+- [Outputs, settings file and privacy](#outputs-settings-file-and-privacy)
+- [Testing](#testing)
+- [Troubleshooting](#troubleshooting)
+- [Limitations and responsible use](#limitations-and-responsible-use)
+- [Project structure](#project-structure)
+- [Attribution, redistribution and licence](#attribution-redistribution-and-licence)
+- [Uninstall](#uninstall)
+- [Documentation map](#documentation-map)
 
-- A dark violet, navy and cyan interface using the original application icon.
-- Still-frame previews, source metadata, export settings, progress and cancellation.
-- A guided NVIDIA model acquisition and native build script, diagnostics and a desktop shortcut script.
-- Correct native visualization flag; no cropping to remove the demo text.
-- Source average bitrate targeting, lossless native intermediate and compatible audio stream copying.
-- Unique output directories, preserved original files and CLI operation.
+---
 
-**Documentation:** [Illustrated installation and publishing guide (Word)](data/Installation-Guide.docx) · [Maintainer instructions](PUBLISHING.md).
+## What's new in version 2.0.0
+
+2.0.0 is a full rebuild of the processing core and interface around the same architecture (Python + pywebview shell, vendored NVIDIA sample engine, FFmpeg). The complete, itemised list is in [CHANGELOG.md](CHANGELOG.md); the outline:
+
+**Segmented parallel processing**
+- Videos are planned into ~60-second segments (configurable 15–300 s): a final remainder over half the target stays whole (357 s → 60×5 + 57 s); a remainder of half or less re-divides the video equally (150 s → 50+50+50). Videos ≤90 s stay in one piece.
+- 1–4 segments (default 2) are normalized and corrected concurrently, each in its own subfolder of one temporary job folder. First results start in seconds — no upfront whole-video conversion. Any segment failure aborts cleanly; no partial output is published.
+- Segments are joined and your original audio restored bit-for-bit where the codec allows. The whole temp job folder is deleted after success (toggleable).
+
+**Settings system**
+- A Settings page covering appearance, segmentation/parallelism, every native gaze-engine toggle and all eight gaze/head thresholds, encoding presets/CRFs, and file cleanup. Values are validated, clamped and stored as JSON; processing settings snapshot per job. Reset-all with confirmation; engine thresholds restore to native defaults in one click.
+
+**Redesigned interface, eight themes**
+- System (follows Windows light/dark live, mid-session switches included), Iris Dark/Light (accents derived from the app icon), Ocean, Forest, Ember (dark), Porcelain, Sand (light).
+- Segment plan chips before processing; per-segment progress bars with live phase labels (Preparing → AI correction → Exporting); still-frame Original/Corrected comparison; metadata card; cancellation; elapsed/ETA.
+
+**Output handling**
+- Default output beside your source: `<name>_eyecontact.mp4` (countered, never overwrites), plus `<name>_job.log`; graceful fallbacks when the source folder is read-only.
+
+**Important fixes**
+- **“Unable to open the output video file”** (the native engine rejecting the forced `ULY0` codec on the bundled OpenCV 3.4.6 build): a 1-second codec probe now validates the writer *before* any expensive work, with automatic fallback to high-bitrate H.264/MJPEG. Failures that used to surface after minutes of wasted conversion now take ~3 seconds with reasons in `job.log`.
+- **Startup hang on “Checking setup”** (desktop bridge walking an endless UI object graph): fixed, regression-tested; launches reach “Ready to process” in ~1 s.
+- Theme-card text clipping, pessimistic disk estimates, long-path handling for the native engine, and `--check` reporting all corrected (details in CHANGELOG.md).
+
+**Verified on the maintainer machine (RTX 4050 Laptop):** 24/24 tests; a 20 s 1080p50 slice processed with bit-identical copied audio; a 104 s 720p30 clip finished in 57 s as two parallel segments with exact duration and temp cleanup; interface audited at two window sizes across all pages and themes. A clean-machine install test is still recommended before public announcement — see [Testing](#testing).
+
+---
+
+## Features
+
+- Local, offline gaze correction via NVIDIA Maxine (`GazeRedirectionApp`), FFmpeg preparation/export, original audio preserved.
+- Segmented parallel processing (default 2 × ~60 s) with live per-segment phase/percentage progress and cancellation.
+- Eight themes including Windows-following System mode; Iris accents from the app icon.
+- Still-frame previews, full source metadata, segment-plan preview, Original/Corrected comparison.
+- Complete settings: appearance, segmentation, engine behaviour + thresholds, encoding, cleanup — validated JSON, per-job snapshots.
+- Output beside the source by default, never overwriting; job log beside output; Setup & system diagnostics with one-click checks.
+- Guided from-scratch setup script (SDK, models, native build), desktop-shortcut script, headless CLI.
+- Correct native flags (no demo overlay text in output), probed intermediate codec, source-bitrate-targeted H.264 export.
+
+**Documentation:** [README](README.md) (this file) · [Installation guide](docs/INSTALLATION.md) · [Usage & settings](docs/USAGE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Publishing](PUBLISHING.md).
+
+---
 
 ## System requirements
 
 | Component | Requirement |
 |---|---|
-| OS | Windows 10/11 x64; verify SDK's supported Windows releases |
-| GPU | Supported NVIDIA Tensor Core GPU (e.g. RTX 4050); confirm exact architecture in NVIDIA's matrix |
-| Driver | Current compatible NVIDIA driver; NVIDIA's Windows guide specifies 570.65 or later for the referenced SDK family |
-| RAM | 16 GB recommended, not a measured minimum |
-| Disk | 20 GB recommended for setup, plus working space per job; lossless intermediates can be large |
-| Python | Python 3.12 x64, global/user-site packages |
-| Media | FFmpeg and FFprobe with H.264 libx264 and AAC support |
+| OS | Windows 10/11 x64 (verify your SDK version's supported Windows releases) |
+| GPU | Supported NVIDIA Tensor Core GPU (e.g. RTX 4050); confirm architecture in NVIDIA's matrix |
+| Driver | Current compatible NVIDIA driver (NVIDIA's Windows guide for the referenced SDK family specifies 570.65+) |
+| RAM | 16 GB recommended (not a measured minimum) |
+| Disk | 20 GB recommended for setup, plus per-job working space; intermediates can be several GB |
+| Python | 3.12 x64 |
+| Media | FFmpeg/FFprobe with `libx264` (H.264) and AAC — on PATH or in `data\ffmpeg\bin\` |
 | Build | Git, Git LFS, CMake, Visual Studio 2022 Desktop development with C++ |
-| Other | PowerShell 7, Microsoft Edge WebView2 Runtime, NVIDIA NGC CLI and entitled developer account |
-| Network | Required for setup; application does not upload videos during processing |
+| Other | PowerShell 7, Edge WebView2 Runtime, NVIDIA NGC CLI + entitled developer account |
+| Network | Setup only; the app makes no network calls while processing |
 
-No AMD, Intel-only, CPU-only, macOS or Linux inference backend is provided. A compatible GPU is not sufficient by itself: NVIDIA access, compatible SDK/feature versions and a successful native build are also required. Do not install a separate CUDA Toolkit unless NVIDIA's instructions for your chosen SDK specifically require it. The CUDA version reported by `nvidia-smi` is driver compatibility, not proof that a toolkit is installed.
+No AMD, Intel-only, CPU-only, macOS or Linux inference backend is provided. A compatible GPU alone is not sufficient: NVIDIA access, matched SDK/feature versions and a successful native build are also required. Do not install a separate CUDA Toolkit unless NVIDIA's instructions for your SDK require it — the CUDA version from `nvidia-smi` is driver compatibility, not a toolkit.
+
+---
 
 ## Installation from scratch
 
-### 01 · Prepare a clean copy
+Full detail: [docs/INSTALLATION.md](docs/INSTALLATION.md). The short version:
 
-Download `EyeContactStudio-v1.0.0.zip` from the release or download the repository source. Extract the inner `EyeContactStudio` folder to a permanent location. Recommended: `Documents\EyeContactStudio` (a writable location). `C:\Program Files\EyeContactStudio` also works with administrator-assisted setup; ordinary rendering outputs are placed in the current user's LocalAppData in this case. Keep the old working installation and SDK archive outside the new folder until acceptance testing passes. There is no need to uninstall a working GPU driver, Python or other shared tools to test a fresh application folder. If you want a genuinely clean machine test, use a separate compatible Windows computer and its own account.
+### 01 · Clean copy and prerequisites
 
-In File Explorer, open the extracted folder and verify that `main.py`, `README.md`, `requirements.txt`, `src` and `data` are directly inside it. Open PowerShell there (type `powershell` into the address bar and press Enter). For Program Files, open PowerShell as administrator, then run:
-
-```powershell
-cd "C:\Program Files\EyeContactStudio"
-```
-
-All subsequent relative commands assume this project root. Do not type a directory path by itself; `cd "path"` navigates, `explorer "path"` opens it and `Test-Path "path"` checks it. For protected locations, use the same Windows account for elevation and normal use, not another administrator's account.
-
-### 02 · Install system prerequisites
-
-Install only missing components. Run each applicable command in PowerShell with Windows Package Manager (`winget`); if a package is unavailable use the official download links below. Accept legitimate installer prompts. Some installers require administrator access. Reopen the terminal afterward to refresh PATH.
+Extract the release ZIP (or clone) to a permanent writable folder, e.g. `Documents\EyeContactStudio` (Program Files also works; elevated setup, runtime data in `%LOCALAPPDATA%\EyeContactStudio`). Verify `main.py`, `README.md`, `requirements.txt`, `src/`, `data/`, `docs/` sit directly inside. Open PowerShell there (a bare path is not a command — use `cd "path"`):
 
 ```powershell
 winget install --id Python.Python.3.12 -e
@@ -67,296 +111,226 @@ winget install --id Microsoft.EdgeWebView2Runtime -e
 winget install --id Microsoft.VisualStudio.2022.BuildTools -e
 ```
 
-**Visual Studio:** In Visual Studio Installer, choose Modify > Desktop development with C++. Ensure MSVC v143 x64/x86 build tools, Windows 10/11 SDK and C++ CMake tools are installed. The base Build Tools installer alone is not sufficient. Visual Studio 2022 Community with those components is also suitable. Download a compatible driver from [NVIDIA](https://www.nvidia.com/Download/index.aspx) if needed.
+In Visual Studio Installer choose **Modify → Desktop development with C++** (MSVC v143 x64/x86 tools, Windows 10/11 SDK, C++ CMake tools). Reopen the terminal and verify: `py -3.12 --version`, `git --version`, `git lfs version`, `cmake --version`, `ffmpeg -version`, `pwsh --version`, `nvidia-smi`. Official download links are in the installation guide.
 
-Official alternatives: [Python](https://www.python.org/downloads/) · [Git](https://git-scm.com/install/windows) · [Git LFS](https://git-lfs.com/) · [CMake](https://cmake.org/download/) · [FFmpeg](https://ffmpeg.org/download.html) · [PowerShell](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) · [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) · [Visual Studio](https://visualstudio.microsoft.com/downloads/).
+### 02 · NVIDIA access, NGC CLI, SDK Core
 
-Verify the installations:
+1. Enroll in the [NVIDIA Developer Program](https://developer.nvidia.com/developer-program); open the [Maxine AR SDK collection](https://catalog.ngc.nvidia.com/orgs/nvidia/maxine/collections/maxine_ar_sdk/), follow Get Access for the Developer Program route and accept the terms. Confirm Windows SDK Core access (an API key alone grants nothing).
+2. Generate an NGC API key ([personal keys](https://org.ngc.nvidia.com/setup/api-keys), Catalog access). **Never store it in this repo, a screenshot or a commit** — each user needs their own; revoke any key ever shared.
+3. Install the [NGC CLI](https://org.ngc.nvidia.com/setup/installers/cli) (Windows 64-bit), then `ngc --version` and `ngc config set` (your key hidden-input; default ASCII output; your actual organisation).
+4. Download SDK Core — the author's working version was `1.2.0.0_windows` (skip if you already have the ZIP):
 
-```powershell
-py -3.12 --version
-git --version
-git lfs version
-cmake --version
-ffmpeg -version
-ffprobe -version
-pwsh --version
-nvidia-smi
-& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-```
+   ```powershell
+   New-Item -ItemType Directory -Force -Path .\data\downloads | Out-Null
+   ngc registry resource download-version nvidia/maxine/ar_sdk_core:1.2.0.0_windows --dest .\data\downloads
+   ```
 
-Expect version output, a supported GPU and a Visual Studio path. PowerShell 7 is installed alongside Windows PowerShell 5.1. The guided script is launched from 5.1 or 7 and invokes the NVIDIA installer using PowerShell 7. If FFmpeg is not on PATH, you may place both official binaries in `data\ffmpeg\bin` instead.
+   401/403/subscription errors → revisit steps 1–3. Extract the ZIP **contents** into `data\ar-sdk` (no extra nesting) and verify `Test-Path .\data\ar-sdk\features\install_feature.ps1` and `.\data\ar-sdk\bin` both return `True`. Windows build only — not Linux/ARM.
 
-### 03 · Obtain NVIDIA Developer Program access
+### 03 · Guided setup: models + engine build
 
-1. Create/sign into your NVIDIA account at the [Developer Program](https://developer.nvidia.com/developer-program). Complete the enrollment and any verification requests.
-2. Visit the [Maxine AR SDK collection](https://catalog.ngc.nvidia.com/orgs/nvidia/maxine/collections/maxine_ar_sdk/-). Follow Get Access / Getting Started for the NVIDIA Developer Program route and accept the applicable terms. Check that your account can access the Windows SDK Core. An API key alone does not grant entitlement. If the site displays "Subscription required", resolve Developer Program access before continuing; do not assume a paid enterprise subscription is necessary.
-3. Open [NGC personal API keys](https://org.ngc.nvidia.com/setup/api-keys), generate a key with NGC Catalog access and retain it securely. Never put it in a project file, screenshot, terminal command argument, issue or GitHub commit. Revoke any key previously shared in an archive. Each downloader needs their own account and key. NVIDIA's account flow may vary by region or organization.
-
-### 04 · Install and configure the NGC CLI
-
-From [NVIDIA's CLI installer page](https://org.ngc.nvidia.com/setup/installers/cli), download and install Windows 64-bit. Verify the installer hash if provided. Close/reopen PowerShell and navigate back to the project. Run:
-
-```powershell
-ngc --version
-ngc config set
-```
-
-Enter your own key when asked. For CLI output format, press Enter for the default ASCII. For organization, select the organization actually shown for your entitled account; do not copy someone else's ID. If `no-org` is your valid configuration, accept it. For team, press Enter for `no-team` if that is the only available choice, otherwise select your entitled team. Follow any additional prompts. The CLI stores its own configuration outside the repository; protect it. Do not share configuration output containing credentials.
-
-### 05 · Download and extract SDK Core (Windows)
-
-The SDK version used in the author's installation was `1.2.0.0_windows`. If you already have that SDK ZIP, skip the download command and extract the saved archive. Otherwise, run from the project root:
-
-```powershell
-New-Item -ItemType Directory -Force -Path .\data\downloads | Out-Null
-ngc registry resource download-version nvidia/maxine/ar_sdk_core:1.2.0.0_windows --dest .\data\downloads
-explorer .\data\downloads
-```
-
-If you receive HTTP 401/403 or a subscription error, revisit Steps 03–04 and confirm entitlement. The exact version may later become unavailable; choose a compatible version from NVIDIA only after verifying the sample and feature versions. Do not download Linux or Windows ARM builds for this project.
-
-Create/open the SDK target:
-
-```powershell
-New-Item -ItemType Directory -Force -Path .\data\ar-sdk | Out-Null
-explorer .\data\ar-sdk
-```
-
-Find the SDK ZIP in the downloaded resource subfolder. Extract it into `data\ar-sdk` (use File Explorer's Extract All). If extraction creates a nested version-named folder, move the **contents** of that folder up one level. Do not rename or remove individual SDK files. Check:
-
-```powershell
-Test-Path .\data\ar-sdk\features\install_feature.ps1
-Test-Path .\data\ar-sdk\bin
-```
-
-Both must return `True`. Example:
-
-```text
-EyeContactStudio/
-  data/
-    ar-sdk/
-      bin/
-      features/install_feature.ps1
-      ... other NVIDIA files
-  src/
-  main.py
-```
-
-### 06 · Download models and build the application engine
-
-Open **Developer PowerShell for VS 2022** from Start. For Program Files, use Run as administrator. Navigate to the project root (quoted path), then run:
+Open **Developer PowerShell for VS 2022** (elevated for Program Files), `cd` to the project root, and run:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\src\setup_windows.ps1
 ```
 
-Read the NVIDIA license/consent prompt. Type `YES` and press Enter (lowercase is accepted too). Enter your NGC key when asked; hidden input is normal. The setup script installs Python dependencies, checks tools, invokes NVIDIA's feature installer for `nvargazeredirection`, `nvarlandmarkdetection` and `nvarfaceboxdetection`, fetches the upstream sample via Git/LFS and compiles GazeRedirectionApp in Release x64 mode. GPU-specific features are selected by NVIDIA's installer. Credentials are passed in the process environment temporarily; this does not remove the NGC CLI's own stored configuration. Do not permanently change PowerShell execution policy. The script uses process-level bypass only.
+Type `YES` at NVIDIA's consent prompt (any capitalisation) and enter your NGC key when asked (hidden input; passed via process environment only, never saved to the project). The script installs Python deps, checks tools, installs the `nvargazeredirection` / `nvarlandmarkdetection` / `nvarfaceboxdetection` features, fetches NVIDIA's sample via Git/LFS into `src\vendor\ar-sdk-samples`, and builds `GazeRedirectionApp` (Release x64). Feature downloads are large — don't interrupt. Retry options: `-SkipFeatures` (if features completed), `-SkipFeatures -CMakePolicyCompat` (CMake 4 policy errors only), `-SampleRef <commit>` (pin the sample). A manual equivalent is documented in INSTALLATION.md §7.
 
-The feature downloads can take time and use substantial disk space. Do not interrupt while files are being installed. If a later CMake step fails but model setup completed, rerun with `-SkipFeatures`. If CMake 4 reports a removed compatibility policy (and only for that error), try `-SkipFeatures -CMakePolicyCompat` or use a compatible CMake 3.x release. Do not skip features if their download failed. A sample checkout can be selected with `-SampleRef` and a verified commit/tag; default upstream main is not pinned because the working commit was not recorded. To rebuild after moving the project, move aside the generated `build` folder and rerun with `-SkipFeatures`. Never mix unrelated SDK and feature versions.
-
-### 07 · Check and launch
-
-From the root, execute:
+### 04 · Check, launch, shortcut
 
 ```powershell
-py -3.12 main.py --version
-py -3.12 main.py --check
+py -3.12 main.py --version   # Eye Contact Studio 2.0.0
+py -3.12 main.py --check     # per-component OK/MISSING (files exist; not a GPU proof)
 py -3.12 -m unittest src.test_pipeline -v
-py -3.12 main.py
-```
-
-The version should be `Eye Contact Studio 1.0.0`. The check lists paths and reports missing dependencies; it does not prove that inference works. The tests use generated media, not NVIDIA. For normal use close the elevated terminal and open the application as your usual Windows user. From a normal PowerShell at the project root:
-
-```powershell
+py -3.12 main.py             # GUI — Ready to process in ~1 s on a healthy install
 powershell -NoProfile -ExecutionPolicy Bypass -File .\src\create_shortcut.ps1
 ```
 
-This creates a desktop shortcut with the original icon, using your Python GUI executable. Alternatively double-click `src\launch_windows.bat`; it leaves a console visible if there is an error. If the shortcut does not launch, use that batch file to see errors. No administrator privileges should be needed for output processing. A protected install uses `%LOCALAPPDATA%\EyeContactStudio\runs`; portable writable installs use `runs` beside `main.py`. You can set `EYE_RUNS_DIR` to another writable directory. Native SDK libraries may have additional permissions/runtime requirements; confirm non-admin processing during acceptance.
+The shortcut script creates a desktop shortcut with the app icon. `src\launch_windows.bat` is the debug-friendly alternative (console stays visible). No admin rights are needed for everyday processing.
 
-### 08 · Real video acceptance test
+### 05 · Acceptance test (do this before trusting it)
 
-Use a 10–20 second 1080p/30 FPS SDR H.264 clip, one well-lit person looking slightly away. Open Studio > Browse video > Process video. Play the corrected file. Check for absent `Redirected Output` text, natural eye motion and blinking, correct orientation, unchanged display dimensions and nominal frame rate, synchronized audio and near-source average video bitrate. Inspect `job.log` and compare using FFprobe. Test portrait, silent, spaced paths, cancellation, repeated jobs and another compatible clean PC before public announcement. Do not delete the working backup until this passes.
+Use a 10–20 s 1080p30 H.264 clip, one well-lit person looking slightly away: Studio → Browse → Process. Confirm: no `Redirected Output` text, natural eye motion/blinking, correct orientation/dimensions/fps, synced audio, near-source bitrate, output beside the source with its job log, no temp leftovers. Then run a >90 s clip and confirm segment chips, parallel phase progress and exact joined duration. Edge cases (portrait, silent, spaced paths, cancel, repeat job) and a clean-PC test are in INSTALLATION.md §8. Keep your previous working install until this passes.
 
-## Architecture
-
-```text
-EyeContactStudio/
-  data/                       # Local static dependencies and icon
-    Icon.ico
-    README.md
-    Icon.png
-    Installation-Guide.docx
-    screenshots/              # UI previews from simulated bridge
-    ar-sdk/                   # User installs NVIDIA SDK here (not shipped)
-    ffmpeg/bin/               # Optional local FFmpeg + FFprobe (not shipped)
-  src/
-    __init__.py
-    cli.py                    # GUI/CLI dispatch and path checks
-    gui.py                    # Python bridge to the HTML interface
-    media_preview.py          # In-memory video thumbnail and metadata
-    setup_windows.ps1         # Guided dependency/model acquisition and build
-    create_shortcut.ps1        # Desktop shortcut with original icon
-    launch_windows.bat        # Convenience launcher
-    pipeline.py               # Media inspection, inference, export, progress
-    frontend/index.html       # Redesigned HTML/CSS/JS interface
-    vendor/ar-sdk-samples/    # User obtains/builds native sample (not shipped)
-    test_pipeline.py          # Unit and media-stage checks
-  runs/                       # Created for writable portable installs; not shipped
-  main.py                     # Thin launcher
-  requirements.txt            # Python package names
-  README.md
-  .gitignore
-```
-
-
-## Configuration and output locations
-
-The application resolves its project root from `main.py`/module locations. No machine-specific paths are embedded. Optional environment variables (set before launching): `EYE_ARSDK_ROOT`, `EYE_GAZE_RELEASE`, `EYE_MODELS_DIR`, `EYE_FFMPEG`, `EYE_FFPROBE` and `EYE_RUNS_DIR`. Relative values resolve from the project root; absolute values can point to a user-provided installation. The native CMake build may contain absolute paths and must be rebuilt after moving it. The run directory is created on demand. SDK and media tools remain static inputs, never run output. For an exact reproducibility record, retain the SDK and feature versions, upstream commit, GPU/driver, FFmpeg/Python versions and installed Python package versions separately, without keys.
-
-### Manual setup (alternative)
-
-#### 1. Python and FFmpeg
-
-Open PowerShell in the extracted project folder. Install Python from https://www.python.org/downloads/ and WebView2 from https://developer.microsoft.com/microsoft-edge/webview2/ if required.
-
-```powershell
-py -3.12 -m pip install -r requirements.txt
-```
-
-Get a Windows FFmpeg build from https://ffmpeg.org/download.html (the official page links to Windows build providers). Extract `ffmpeg.exe` and `ffprobe.exe` to `data\ffmpeg\bin\`, or install them on PATH. Test with `ffmpeg -version` if installed on PATH, or `& .\data\ffmpeg\bin\ffmpeg.exe -version` if local.
-
-#### 2. NVIDIA SDK
-
-Follow the official Windows installation guide: https://docs.nvidia.com/maxine/ar/latest/WindowsARSDK/InstalltheARSDK.html . Obtain the SDK Core from https://catalog.ngc.nvidia.com/orgs/nvidia/maxine/collections/maxine_ar_sdk/- and extract its contents into `data\ar-sdk` so its `features` and `bin` folders are immediately below that directory. Check your GPU and driver against https://docs.nvidia.com/maxine/ar/latest/WindowsARSDK/Windows.html . Accept NVIDIA's applicable license terms. The feature installation script may require your personal NGC API key. Set it only in the current shell and never put it in a file or GitHub repository. For example, in PowerShell:
-
-```powershell
-Push-Location .\data\ar-sdk\features
-Set-ExecutionPolicy Bypass -Scope Process
-$secret = Read-Host 'Your NGC API key' -AsSecureString
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
-try { $env:NGC_CLI_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
-try { .\install_feature.ps1 -features nvargazeredirection,nvarlandmarkdetection,nvarfaceboxdetection }
-finally { Remove-Item Env:NGC_CLI_API_KEY -ErrorAction SilentlyContinue; Pop-Location }
-```
-
-These commands follow the SDK installation pattern. If names differ, use `install_feature.ps1 -list_features` and the sample README for the installed version. Obtain an SDK and sample revision that are compatible with each other. Older packages may use a different installer. Do not mix GPU-specific feature packages.
-
-#### 3. Build the native sample
-
-Install Git, Git LFS, CMake 3.21 or newer and Visual Studio 2022 with Desktop development with C++. From a Visual Studio Developer PowerShell, navigate to the project root. Follow the upstream build instructions at https://github.com/NVIDIA-Maxine/AR-SDK-Samples .
-
-```powershell
-$project = (Get-Location).Path
-New-Item -ItemType Directory -Force src\vendor | Out-Null
-git clone https://github.com/NVIDIA-Maxine/AR-SDK-Samples.git src/vendor/ar-sdk-samples
-Push-Location src\vendor\ar-sdk-samples
-git lfs install --local
-git lfs pull
-cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 "-DARSDK_ROOT=$project\data\ar-sdk"
-cmake --build build --config Release --target GazeRedirectionApp
-Pop-Location
-```
-
-Check for `src\vendor\ar-sdk-samples\build\apps\GazeRedirectionApp\Release\GazeRedirectionApp.exe` and `run_gazeredirectionapp_offline.bat`. Keep the full build tree. CMake may write absolute paths into its generated wrapper; rebuild if the SDK or source tree is moved. The Python source does not hard-code such paths. See https://github.com/NVIDIA-Maxine/AR-SDK-Samples/tree/main/apps/GazeRedirectionApp for required features and command options.
-
+---
 
 ## Usage
 
+![Settings page](data/screenshots/settings.png)
+*Settings page (simulated bridge render). “System” theme follows Windows light/dark.*
+
+Choose a video (MP4/MOV/MKV/AVI/M4V/WMV) with **Browse video**, `Ctrl+O`, or drag-and-drop. The video card shows resolution, frame rate, duration, size, audio, and the segment plan. Leave the destination unset for `<name>_eyecontact.mp4` beside the source, or pick a new `.mp4` with **Change** (existing files are never overwritten). Click **Process video**: stages, per-segment phase bars, elapsed/ETA and errors are live; the status line mirrors running segments (“Running in parallel: #1 Preparing 42%, #2 Preparing 42%”). Compare stills on the Original/Corrected tabs, open the result with **Open video**, locate it with **Open folder**, inspect **Job log**. **Cancel processing** stops FFmpeg/native work cooperatively. Settings changes apply immediately (appearance) or from the next job (processing).
+
+![Setup checklist](data/screenshots/setup.png)
+*Setup & system page with simulated installed dependencies.*
+
+CLI:
+
 ```powershell
 py -3.12 main.py --check
-py -3.12 main.py
-```
-
-Choose a recorded video (MP4, MOV, MKV, AVI, M4V or WMV). For automatic output, leave the destination unset. To save an extra copy, choose a new `.mp4` filename. Click Process video. The UI reports stages, elapsed time, approximate ETA and any errors. Use the Original and Corrected tabs to compare still frames, or Open video / Play to open the video in your default Windows player. Use Open folder to locate the exported copy. Choose Cancel processing to stop active FFmpeg or native inference work; cancellation is cooperative and may take time during a metadata probe, output copy or GPU shutdown. For another clip, choose the input again, which resets the output selection. Existing files are not overwritten. Do not close the app during processing.
-
-CLI alternative:
-
-```powershell
 py -3.12 main.py --input 'clip.mp4'
 py -3.12 main.py --input 'clip.mp4' --output 'clip-corrected.mp4'
+py -3.12 main.py --input 'long.mp4' --segment-seconds 45 --parallel-segments 3 --keep-temp
 ```
 
-The first command writes to an automatically named run. The second creates the same run plus an optional copy at the requested new destination. CLI paths supplied by the user follow normal shell path semantics.
+`--segment-seconds` (15–300) and `--parallel-segments` (1–4) override saved settings for one run; `--keep-temp` retains intermediates. Full reference: [docs/USAGE.md](docs/USAGE.md).
+
+---
+
+## Settings reference
+
+Stored as validated JSON (see [Outputs](#outputs-settings-file-and-privacy)). Defaults at 2.0.0:
+
+| Group | Setting | Default | Range / notes |
+|---|---|---|---|
+| Appearance | Theme | System | System · Iris Dark/Light · Ocean · Forest · Ember · Porcelain · Sand |
+| | Animations | On | — |
+| Segments | Segment length | 60 s | 15–300 s; live example for your video in the UI |
+| | Segments at once | 2 | 1–4; each multiplies GPU memory use |
+| Gaze engine | Temporal optimisation | On | native `--temporal` |
+| | Multi-person | Off | `--multi_person` |
+| | 126-point landmarks | Off | `--landmarks_126` |
+| | Look-away correction + offset max | Off · 5 | `--enable_look_away`, offset 0–10 |
+| | Eye-size sensitivity | 3 | 1–6 |
+| | CUDA graphs / pinned memory | Off / Off | passed only when enabled |
+| | Gaze pitch low/high | 20° / 30° | 0–60°; flags sent only when ≠ native defaults |
+| | Gaze yaw low/high | 20° / 30° | |
+| | Head pitch low/high | 15° / 25° | |
+| | Head yaw low/high | 25° / 30° | |
+| Encoding | Normalize preset / CRF | `fast` / 12 | x264 presets; CRF 0–30 |
+| | Export preset / CRF fallback | `slow` / 15 | CRF fallback only when source bitrate unknown |
+| Files | Delete temp after job | On | whole job folder removed on success |
+| | Keep job log beside output | On | `<name>_job.log` |
+| | Open folder after job | Off | — |
+
+One-click restore exists for engine thresholds; Reset all (confirmed) restores everything.
+
+---
 
 ## Workflow and algorithms
 
-1. FFprobe inspects the input streams, frame dimensions, rotation, average FPS, duration, audio availability and source size. Display orientation is derived from rotation metadata.
-2. FFmpeg prepares a constant-frame-rate, video-only H.264 MP4 (CRF 12, yuv420p, square pixels). Rotation is handled by FFmpeg; odd dimensions are rounded down to even sizes as needed. The original is not modified.
-3. The Python backend reads runtime DLL locations from the generated NVIDIA wrapper, sets the model directory and directly invokes `GazeRedirectionApp.exe` in offline mode. Shell interpolation is avoided. Gaze redirection and temporal optimization are enabled, with split-screen and visualization overlays disabled. The native parser uses the singular `--draw_visualization=false` flag. This disables the demo overlay at its source. See [the upstream native source](https://github.com/NVIDIA-Maxine/AR-SDK-Samples/blob/main/apps/GazeRedirectionApp/GazeRedirectionApp.cpp) and verify against your installed version.
-4. NVIDIA's native application estimates gaze and performs inference locally on supported hardware. The Python code is an orchestrator, not a reimplementation of NVIDIA's proprietary neural network.
-5. FFmpeg scales the result back to the original display dimensions (even sizes) with Lanczos interpolation, writes an H.264 MP4 at the source nominal frame-rate ratio using two-pass average bitrate targeting the measured source video bitrate, or CRF 15 if unavailable. The first compatible audio stream (AAC, MP3, ALAC, AC-3 or E-AC-3) is stream-copied; other audio is converted to AAC using a bounded source bitrate or a 192 kbps fallback. The original remains untouched. Audio timing and sync still require verification.
-6. FFprobe verifies that the export is readable, has expected dimensions and contains audio when expected; gross duration mismatch greater than 0.5 seconds or three frames, whichever is larger, is rejected. The original run is retained with a log; temporary normalized and gaze-only files are removed where possible. Incomplete/unverified MP4s are marked as such on failure.
+1. **Inspect** — FFprobe reads streams, display dimensions (rotation applied), average FPS, duration, audio and source bitrate; cover-art streams are ignored.
+2. **Plan segments** — target T (default 60 s). Duration ≤ 1.5T → one segment. Otherwise cut every T, except: remainder **> T/2** stays as the last segment (357 s → 60×5 + 57 s); remainder **≤ T/2** re-divides the whole video equally (150 s → 50+50+50). Up to the configured parallelism (default 2) segments run concurrently, each in its own job subfolder — correction starts almost immediately.
+3. **Codec probe** — before normalization, the native writer is tested on a 1-second clip from the source head and validated with FFprobe. Candidates: `ULY0` (lossless, short clips only, where supported) → `avc1` H.264 MP4 → `MJPG` AVI → `H264`. Rationale: the bundled Windows OpenCV 3.4.6 writer cannot encode Ut Video (`ULY0` fails instantly with “Unable to open the output video file”); `avc1` is NVIDIA's documented Windows path (≈43 Mbps at 1080p30, ≈57 dB PSNR; `MJPG` ≈46 dB — negligible next to a ~15 Mbps source). Full-size failures retry remaining codecs; every attempt is logged in `job.log`.
+4. **Per segment** — FFmpeg prepares a constant-frame-rate, video-only H.264 MP4 (CRF 12, `fast`, yuv420p, square pixels, even dimensions) for that segment's range only; then `GazeRedirectionApp.exe` runs directly (no shell) in offline mode with your Settings flags, `--draw_visualization=false` (singular — suppresses the demo overlay at source; see the [upstream source](https://github.com/NVIDIA-Maxine/AR-SDK-Samples/blob/main/apps/GazeRedirectionApp/GazeRedirectionApp.cpp)), `--split_screen_view=false`. The Python code orchestrates; gaze inference is NVIDIA's proprietary network.
+5. **Export + assemble** — each corrected segment is encoded (Lanczos back to original display dimensions, source fps ratio, two-pass average-bitrate target or CRF 15 fallback), segments are joined (stream-copy when duration matches, else re-encode), and the first compatible audio stream (AAC/MP3/ALAC/AC-3/E-AC-3) is stream-copied from the untouched original (AAC conversion otherwise). FFprobe then verifies readability, dimensions, expected audio, and duration within max(0.5 s, 3 frames) before publishing.
+6. **Cleanup** — the temp job folder is deleted on success (default), `job.log` copied beside output; failures keep only the log.
 
-Progress is weighted by stage (8%, 20%, 50%, 20%, 2%). FFmpeg supplies timestamp progress; the inference progress uses frame reports when available, otherwise file growth and elapsed-time heuristics. ETA is not a performance guarantee. Logs include local source paths, so review them before sharing.
+Progress is weighted overall (8/20/50/20/2) and per segment (20/50/20 for prepare/inference/export), monotonic, with live phase + percentage per segment. FFmpeg reports real progress; inference uses frame reports when available, else an elapsed heuristic. ETA is indicative only. `job.log` contains local paths — review before sharing.
 
-## Outputs and privacy
+---
 
-`<run-root>/YYYYMMDD_HHMMSS_<random>/corrected.mp4` and `job.log` are retained per job. Runs never replace earlier runs. Optional exported copies are written without overwriting existing files. The app makes no deliberate network calls during media processing; SDK acquisition, dependency installation and WebView2 setup can require network access. No claim is made about third-party telemetry. Temporary file cleanup is ordinary deletion, not secure erasure. If the process is killed, intermediate files may remain. Inspect and remove them manually if appropriate.
+## Outputs, settings file and privacy
 
-## Testing and release verification
+- **Default output:** `<name>_eyecontact.mp4` beside the source (counter if taken) + `<name>_job.log`. Fallbacks if unwritable: `Videos` folder, then the run folder.
+- **Temp work:** one job folder under the runs directory (`%LOCALAPPDATA%\EyeContactStudio\runs` on protected installs such as Program Files; `runs\` beside `main.py` on portable installs; `EYE_RUNS_DIR` overrides). Deleted on success by default; Setup & system → Clear finished job folders sweeps interruptions.
+- **Settings file:** `%LOCALAPPDATA%\EyeContactStudio\settings.json` (protected) or `settings.json` beside `main.py` (portable); `EYE_SETTINGS_PATH` overrides. Validated/clamped on load and save — delete to reset. The active path is shown in Settings → Files & cleanup.
+- **Env overrides:** `EYE_ARSDK_ROOT`, `EYE_GAZE_RELEASE`, `EYE_MODELS_DIR`, `EYE_FFMPEG`, `EYE_FFPROBE`, `EYE_RUNS_DIR`, `EYE_SETTINGS_PATH` (relative values resolve from the project root). A moved native build must be rebuilt (CMake embeds absolute paths).
+- **Privacy:** no network calls during processing; originals never modified; cleanup is ordinary deletion, not secure erasure; killed processes may leave temp files until cleared.
 
-The following checks were executed on version 1.0.0: Python syntax compilation, helper unit tests, local FFmpeg media round-trip, thumbnail extraction, cancellation helper and browser-based interface state checks against a simulated Python bridge. The browser checks are not a Windows desktop test. The NVIDIA model files, Windows native runtime, actual GPU inference and PowerShell installation script were not available to execute here. Native icon behavior has also not been verified. No GPU speed benchmark or output-quality claim is made. See the release verification checklist below.
+---
 
-![Setup checklist screen](data/screenshots/setup.png)
+## Testing
 
-*Setup interface preview with simulated installed dependencies.*
+```powershell
+py -3.12 -m unittest src.test_pipeline -v   # 24 tests at 2.0.0
+py -3.12 main.py --check
+```
 
+Covered: metadata parsing (incl. attached-pic streams), codec candidates/probe validation, the segment-planning half-target rule, settings validation/clamping/round-trip and gaze-flag mapping, monotonic progress aggregation, media normalization/assembly with audio restoration, and a desktop-bridge regression test (no public window attribute). Media tests generate their own clip and skip without FFmpeg; none need NVIDIA hardware.
 
-Run `py -3.12 -m unittest src.test_pipeline -v`. The media tests require FFmpeg/FFprobe; tests skip that portion if missing. They validate metadata parsing, media normalization and audio restoration using a generated test clip, not AI output. Test the native sample separately on Windows, then use this app with a short 720p or 1080p clip of yourself looking slightly away from the camera. Verify visible correction, natural blinking, duration, orientation, audio sync and absence of overlays. Test landscape, portrait, silent clips, paths containing spaces and a second run. Confirm no source is overwritten. Test on a separate clean compatible computer before promoting this as a public release. Record GPU, driver, SDK/core/feature versions, Git commit (`git rev-parse HEAD` inside the sample tree), FFmpeg version, Python version and installed package versions. This is needed for reproducibility because the original dependency versions were not fully captured.
+Maintainer-machine verification for 2.0.0 (RTX 4050 Laptop, driver 621.40): codec probe rejects `ULY0` on the bundled OpenCV 3.4.6 build and selects `avc1`; 20 s 1080p50 slice → exit 0 with bit-identical stream-copied audio and change localized to the face/eye region; synthetic 104 s 720p30 clip → two parallel segments in 57 s, exactly 104.00 s at 1280×720 beside the source, job folder deleted; NVIDIA sample clip processed likewise; all four pages audited in headless Chromium at 1440×950 and 960×650 (no overflow/clipping/errors; contrast ≥ 5.1:1); repeated real launches reach “Ready to process” in ~1 s (`check_setup` ~0.05 s). The guided PowerShell setup and a **clean-machine install have not been re-verified end-to-end** — do that before announcing a public release, record GPU/driver/SDK/feature/sample-commit/Python/FFmpeg/package versions (`nvidia-smi`, `py -3.12 --version`, `py -3.12 -m pip show pywebview`, `ffmpeg -version`, `git rev-parse HEAD` in the sample tree), and visually inspect corrected output (eye motion, blinking, artifacts, audio sync, orientation) across landscape/portrait/silent/spaced-path/cancel/repeat cases plus a >5-minute video.
+
+---
 
 ## Troubleshooting
 
+Full table with case notes: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Essentials:
+
 | Symptom | What to do |
 |---|---|
-| `C:\Program` not recognized | Use `cd "C:\Program Files\EyeContactStudio"` or `explorer "path"`; paths are not commands. |
-| Subscription required / HTTP 401 or 403 | Complete NVIDIA Developer Program access, accept terms and configure NGC using the correct entitled organization. |
-| `ngc` or `pwsh` not recognized | Install the official CLI or PowerShell 7 and reopen the terminal. |
-| SDK `Test-Path` returns False | Extract SDK contents into `data/ar-sdk`; remove one extra nesting level, if present. |
-| Confirmation rejected | Enter YES; v1 accepts any capitalization and trims spaces. |
-| CMake 4 compatibility error | Use `-CMakePolicyCompat` on retry or a compatible CMake 3.x version; do not redownload successful features. |
-| Access denied in Program Files | Elevate installation only. For runtime confirm the run root is LocalAppData and choose a writable export directory. |
-| Overlay in output | Confirm `--draw_visualization=false` (singular) and `--split_screen_view=false` in `src/pipeline.py`; test the native version. |
-| Low or different bitrate | Check `job.log`; bitrate is a target and exact equality is not guaranteed. |
+| `C:\Program` not recognised | Bare paths aren't commands: `cd "path"` / `explorer "path"` / `Test-Path "path"`. |
+| Subscription required / HTTP 401/403 | Finish NVIDIA Developer Program enrollment + terms; configure NGC with your actual organisation. |
+| `ngc`/`pwsh` not recognised | Install official CLI/PowerShell 7; reopen terminal. |
+| SDK `Test-Path` = False | Extract SDK **contents** into `data\ar-sdk` (remove extra nesting). |
+| Confirmation rejected in setup | Enter `YES` (any capitalisation accepted). |
+| CMake 4 compatibility error | Retry `-SkipFeatures -CMakePolicyCompat` or use CMake 3.x; don't redownload finished features. |
+| Access denied in Program Files | Elevate install only; runtime uses LocalAppData runs/settings. |
+| Overlay text in output | `--draw_visualization=false` + `--split_screen_view=false` are always passed; test the native sample to isolate. |
+| Stuck on “Checking setup” at launch | Fixed in 2.0.0 (bridge object-graph bug). Relaunch; run `--check`; use `launch_windows.bat` for console errors. |
+| “Unable to open the output video file” | Native writer codec rejected; the app probes and falls back automatically — see per-codec reasons in the error/`job.log` if all fail. |
+| GPU out of memory | Lower Settings → Segments at once to 2 or 1 and retry. |
+| Output in `Videos`, not beside source | Source folder unwritable → documented fallback. Pick a destination with Change. |
+| Theme not following Windows | Theme must be **System**; toggles apply live. |
+| Settings appear to reset | Check the path in Settings → Files & cleanup (protected vs portable; `EYE_SETTINGS_PATH`). |
+| Progress looks stuck | Per-segment phase labels move continuously; the overall bar averages queued segments. Check `job.log`; Cancel if truly idle. |
+| No/insufficient correction | One well-lit face, modest offset; check thresholds/feature packages; test NVIDIA's sample clip. Extreme gaze may legitimately be left unchanged. |
+| Missing DLL after moving the project | Rebuild the sample (`-SkipFeatures`); CMake paths are absolute. Don't fetch DLLs from random sites. |
+| GUI won't launch | Python 3.12 + pywebview + WebView2; try CLI to separate GUI vs engine faults. |
 
-
-- Missing file: run `main.py --check`, verify the printed paths and copy/install the missing dependencies. If models are located elsewhere, set `EYE_MODELS_DIR`.
-- Missing DLL or native startup failure: rebuild the sample with the correct SDK location; inspect its generated wrapper and check the Visual C++ runtime and OpenCV dependencies. Do not copy arbitrary DLLs from the internet.
-- No gaze correction: use a single well-lit face with a modest gaze offset. Check native sample flags and feature packages. The algorithm has permitted angular limits and may leave gaze unchanged outside them.
-- Codec errors: use a standard H.264 720p clip as an initial test. Confirm FFmpeg has `libx264`. Native sample codec support varies by build. Version 1.0.0 requests `--codec=ULY0` and rejects an output that is not Ut Video, rather than silently falling back to a lossy intermediate. If the Windows build cannot encode it, report the complete native error.
-- GUI not launching: check the correct Python installation, pywebview and WebView2. Try CLI processing to distinguish a frontend error from a native engine failure.
-- Invalid destination: choose a new filename and a writable directory; check free space in both project and optional output locations.
-- Rotation or audio mismatch: compare metadata with FFprobe, and test a short clip first. Keep the source.
-- Progress appears stuck: native inference may be slow, especially when models initialize. Review diagnostics and job.log. Use Cancel processing if necessary; the application prevents closing while a job is active. If forcibly stopped, partial files may remain.
+---
 
 ## Limitations and responsible use
 
-This is not an end-to-end lossless edit. High-quality H.264 normalization, the native 8-bit color conversion and final H.264 re-encoding can alter pixels outside the corrected region. The native output uses lossless Ut Video (ULY0, YUV 4:2:0 AVI), verified by FFprobe. The original average video bitrate is a target, not an exact guarantee. Even-dimension rounding, square-pixel conversion, constant FPS conversion and incompatible audio transcoding can alter parameters. HDR, color metadata, source codecs other than H.264, subtitles, chapters, multiple audio tracks and variable frame timing are not preserved reliably. Gaze artifacts are possible with large head turns, occlusion, glasses, poor lighting or multiple people. Native codec limits can prevent processing wide or 4K inputs; start with 720p or 1080p and downscale separately if needed. Performance is hardware-specific. Use only recordings you are authorized to modify and disclose gaze manipulation when authenticity matters (for example, interviews, evidence or research). This is a creative production utility, not evidence of a person's attention or intent.
+This is not a lossless edit: H.264 normalization, the native 8-bit conversion and the final source-bitrate encode can alter pixels outside the corrected region (measured intermediate quality ≈57 dB PSNR for `avc1`, ≈46 dB for `MJPG`, at 1080p30 — generation loss negligible against the final encode, but the bitrate target is a target, not an equality guarantee). Even-dimension rounding, square-pixel/CFR conversion and incompatible-audio transcoding can alter parameters. HDR/colour metadata, non-H.264 sources, subtitles, chapters, multiple audio tracks and variable-frame timing are not preserved reliably. Wide/4K inputs may hit native codec limits — start at 720p/1080p. Artifacts are possible with large head turns, occlusion, glasses, poor light or multiple people. Parallel segments multiply GPU memory; keep 1–2 on smaller cards. Performance is hardware-specific.
 
-## Attribution and redistribution
+Use only recordings you're authorised to modify, and disclose gaze manipulation where authenticity matters (interviews, evidence, research). This is a creative production utility — not evidence of anyone's attention or intent.
 
-Application-level workflow, interface and integration are the original project by Wasiq Shahzad Kamboh; version 1.0.0 incorporates portability and validation changes. NVIDIA Maxine AR SDK and its GazeRedirectionApp sample supply the AI engine. FFmpeg handles media and pywebview hosts the interface. See https://github.com/NVIDIA-Maxine/AR-SDK-Samples/blob/main/LICENSE and the NVIDIA SDK terms on NGC; see https://ffmpeg.org/legal.html and https://pywebview.flowrl.com/ . Third-party code, binaries and model weights are not redistributed in this archive. This package does not grant an open-source license to the author's code; the author should select a license and confirm rights before public distribution. Do not imply endorsement by NVIDIA.
+---
 
-## Extension guidance
+## Project structure
 
-Keep video/inference logic in `src/pipeline.py`, thumbnail extraction in `src/media_preview.py`, UI interactions in `src/gui.py` and HTML in `src/frontend`. Use the progress callback for new interfaces. A future installer could validate official package checksums, pin tested SDK/sample revisions and provide a native self-test. Add explicit frame-count and audio-sync validation, configurable encoding, true before/after video playback and a signed installer only after a tested baseline. Never include an NGC token, private video or a local build cache in the public repository.
+```text
+EyeContactStudio/
+  main.py                     # thin launcher
+  requirements.txt            # pywebview>=6.0,<7.0
+  README.md  CHANGELOG.md  PUBLISHING.md
+  .gitignore
+  docs/                       # INSTALLATION / USAGE / TROUBLESHOOTING / ARCHITECTURE
+  data/
+    Icon.ico  Icon.png        # application icon (shipped)
+    README.md                 # what data/ holds per-machine
+    screenshots/              # README previews (simulated bridge; author's frame)
+    ar-sdk/                   # YOUR NVIDIA SDK + models — downloaded, never shipped
+    ffmpeg/bin/               # optional local FFmpeg — yours, never shipped
+    downloads/                # setup staging — never shipped
+  src/
+    cli.py                    # CLI + --check dispatch
+    gui.py                    # pywebview bridge (keep attributes private!)
+    pipeline.py               # inspection, segmentation, probe, workers, assembly
+    settings.py               # validated persistent settings (JSON)
+    media_preview.py          # in-memory stills/metadata
+    frontend/index.html       # UI: 4 pages, 8 themes, Settings
+    setup_windows.ps1         # guided SDK/model/build setup
+    create_shortcut.ps1       # desktop shortcut
+    launch_windows.bat        # console-visible launcher
+    test_pipeline.py          # 24 tests
+    vendor/ar-sdk-samples/    # YOUR clone+build of NVIDIA's sample — never shipped
+  runs/                       # created at runtime (portable installs) — never shipped
+```
 
+---
 
-## Maintainer checklist before a stable public release
+## Attribution, redistribution and licence
 
-- Run the guided setup on a clean Windows x64 system with a compatible GPU and its own NGC credentials.
-- Confirm `main.py --check` passes. Run a real 10–20 second video and visually inspect eye movement, blinking, facial artifacts, audio sync and original orientation.
-- Test a portrait video, a silent video, a clip with spaces in its path, cancellation, repeated processing and an optional output copy. Inspect `runs/` and confirm originals are unchanged.
-- Record driver (`nvidia-smi`), Python (`py -3.12 --version`), Python packages (`py -3.12 -m pip show pywebview`), FFmpeg (`ffmpeg -version`), SDK Core/feature versions and the upstream Git commit. Note any known errors or unsupported codecs.
-- Rebuild the native sample if moving the installed tree causes stale CMake or DLL paths. The source ZIP is portable; a compiled third-party build is not necessarily relocatable.
-- Keep third-party files, keys, logs, personal media and generated runs out of public Git history. Select an application license after reviewing rights and upstream terms. Keep the release draft unpublished until actual end-to-end validation is complete.
+Application workflow, interface and integration are original work by **Wasiq Shahzad Kamboh**; 2.0.0 adds segmented parallel processing, the settings system and the themed interface. The AI engine is NVIDIA Maxine AR SDK's `GazeRedirectionApp` sample ([upstream licence](https://github.com/NVIDIA-Maxine/AR-SDK-Samples/blob/main/LICENSE); SDK terms via NGC); FFmpeg handles media ([legal](https://ffmpeg.org/legal.html)); pywebview hosts the interface ([docs](https://pywebview.flowrl.com/)). **No third-party code, binaries or model weights are redistributed in this package**, and nothing here implies NVIDIA endorsement.
 
-## Publishing this repository
+No application licence file is included yet: public visibility is not open-source licensing. Before public distribution, review upstream terms, then select a licence for the author's own code (see [PUBLISHING.md](PUBLISHING.md) §6) and add it as `LICENSE`.
 
-See [PUBLISHING.md](PUBLISHING.md) for the author's step-by-step instructions to create a public GitHub repository and downloadable release ZIP. End users only need this README to install and use the application.
-
+---
 
 ## Uninstall
 
-Close the application. Back up exported videos and logs you wish to retain. Delete the application directory and its desktop shortcut; for Program Files an administrator may be required. Delete `%LOCALAPPDATA%\EyeContactStudio` only if you no longer need its runs. Do not remove shared Python, drivers, Git, Visual Studio or NGC CLI merely to uninstall this app. Revoke an unused NGC key through NVIDIA if appropriate.
+Close the app; back up exported videos/logs you need; delete the app folder and desktop shortcut (admin may be required under Program Files); optionally delete `%LOCALAPPDATA%\EyeContactStudio` (runs + settings) or the portable `runs\`/`settings.json`. Leave shared Python, drivers, Git, Visual Studio and the NGC CLI alone. Revoke an unused NGC key if appropriate.
+
+---
+
+## Documentation map
+
+- [docs/INSTALLATION.md](docs/INSTALLATION.md) — from-scratch setup, guided + manual routes, acceptance test, updates, uninstall.
+- [docs/USAGE.md](docs/USAGE.md) — pages walkthrough, every setting explained, CLI reference, file locations, workflow deep-dive.
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — symptom table and case notes (startup hang, codec probe, GPU memory…).
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module map, data flow, bridge-safety rule, extension guidance.
+- [CHANGELOG.md](CHANGELOG.md) — what's new in 2.0.0, itemised, with verification record.
+- [PUBLISHING.md](PUBLISHING.md) — maintainer's GitHub/release instructions.

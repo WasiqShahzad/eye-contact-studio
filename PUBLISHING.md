@@ -1,62 +1,204 @@
-# Publishing Eye Contact Studio on GitHub
+# Publishing Eye Contact Studio on GitHub (maintainer guide)
 
-This guide is for Wasiq Shahzad Kamboh, the repository maintainer. Users installing the application should follow [README.md](README.md).
+For Wasiq Shahzad Kamboh, the repository maintainer. End users only need
+[README.md](README.md) and the guides under [`docs/`](docs/).
 
-## 1. Check the package before publishing
+This document describes publishing **version 2.0.0**: segmented parallel
+processing, the settings system and the redesigned themed interface
+(see [CHANGELOG.md](CHANGELOG.md) for the full change list).
 
-This is version 1.0.0, the first intended public source release. The earlier build was reported to work by the author. This exact package must pass Windows GUI, clean installation, overlay removal, Ut Video and non-admin GPU inference checks before you publish. Keep the release as a draft until then. Do not describe it as a fully tested, self-contained installer. The ZIP contains application code, its original icon, screenshots, setup instructions and a model-acquisition script. SDK Core, NVIDIA weights, FFmpeg and native sample builds are separately acquired by each user. No account credentials are bundled.
+> **Release-readiness, honestly:** 2.0.0 is verified end-to-end on the
+> maintainer machine (RTX 4050 Laptop): 24/24 unit tests, `--check` all
+> OK, GUI launches to “Ready to process” in ~1 s, a 104-second clip
+> processed as two parallel segments in 57 s with exact duration and
+> temp cleanup, codec probe and fallbacks exercised, and the interface
+> audited in headless Chromium at two window sizes. **Still outstanding
+> before announcing publicly:** the guided PowerShell setup and a full
+> installation on a second, clean machine. Keep the GitHub release as a
+> **draft** until that clean-machine test passes, and do not describe
+> 2.0.0 as a turnkey installer — it is a source distribution; every user
+> obtains the NVIDIA SDK/models themselves.
 
-Revoke the NGC key from your old archive if it was exposed or shared. Never upload the original ZIP. Do not use your personal key in any publicly distributed script. The provided ZIP has deliberately omitted credentials, private inputs, generated files, native dependencies and virtual environments.
+---
+
+## 1. What ships — and what must never ship
+
+**Ship (the release ZIP and the repo):**
+
+```text
+EyeContactStudio-v2.0.0.zip
+└── EyeContactStudio/
+    ├── main.py
+    ├── README.md  CHANGELOG.md  PUBLISHING.md
+    ├── requirements.txt
+    ├── .gitignore
+    ├── docs/                  INSTALLATION / USAGE / TROUBLESHOOTING / ARCHITECTURE
+    ├── data/
+    │   ├── Icon.ico  Icon.png
+    │   ├── README.md
+    │   ├── screenshots/       studio.png  settings.png  setup.png
+    │   ├── ar-sdk/.gitkeep    (placeholder only)
+    │   └── ffmpeg/bin/.gitkeep (placeholder only)
+    └── src/
+        ├── cli.py  gui.py  pipeline.py  settings.py  media_preview.py
+        ├── frontend/index.html
+        ├── setup_windows.ps1  create_shortcut.ps1  launch_windows.bat
+        ├── test_pipeline.py
+        └── vendor/.gitkeep    (placeholder only)
+```
+
+**Never ship** (large, licence-bound, machine-specific, or secret):
+
+- `data/ar-sdk/` contents — NVIDIA SDK binaries, CUDA DLLs, **model
+  weights** (`bin/models/`)
+- `src/vendor/ar-sdk-samples/` — upstream clone, OpenCV tree, build
+  outputs, sample media
+- `data/ffmpeg/`, `data/downloads/` contents
+- NGC API keys in **any** file (including stray `*api*.txt` notes) —
+  revoke any key that ever sat in a shared folder or archive
+- `settings.json`, `runs/`, `*.log`, `__pycache__/`, `.venv/`, `.env`
+- Personal videos, job outputs, screenshots of terminals with keys
+
+`.gitignore` enforces all of the above for Git. For ZIP uploads through
+a browser there is no `.gitignore` filtering — stage from the release
+ZIP (or a fresh clone), never by dragging your installed tree.
+
+Security hygiene before the first public push:
+
+1. Revoke the old NGC key and generate a fresh one for your own machine
+   if any key file ever lived alongside the project.
+2. Grep the tree you will upload:
+   `rg -i "api[_-]?key|bearer|password|secret" --glob '!*.md'` and eyeball
+   hits (the setup script legitimately references the `NGC_CLI_API_KEY`
+   *environment variable name* — that's fine; an actual key value is not).
+3. Confirm `git status` shows only the ship-list above as untracked.
+
+---
 
 ## 2. Create the repository
 
-1. Sign into GitHub. Open https://github.com/new.
-2. Name the repository `eye-contact-studio`.
-3. Enter the description: `Local GPU-accelerated eye contact correction for recorded videos, powered by NVIDIA Maxine and FFmpeg.`
-4. Set visibility to **Public**. Public means people can browse and download the source without being invited; they still require compatible hardware and third-party access to use it.
-5. Leave Add README and Add .gitignore unchecked because the package already contains these. Leave the license selection empty until you choose a license after reviewing rights and dependencies. Click Create repository.
+1. Sign in to GitHub → <https://github.com/new>.
+2. Name: `eye-contact-studio`.
+3. Description: `Local GPU-accelerated eye contact correction for recorded videos, powered by NVIDIA Maxine and FFmpeg.`
+4. Visibility: **Public** (browsable/downloadable by anyone; users still
+   need compatible hardware and their own NVIDIA entitlement to run it).
+5. Leave “Add a README” and “Add .gitignore” **unchecked** — both already
+   exist. Leave the licence dropdown empty for now (see §6).
+6. Create repository.
 
-## 3. Upload the actual source, not just a ZIP
+## 3. Upload the source
 
-1. Extract the supplied `EyeContactStudio-v1.0.0.zip` to a new folder.
-2. Open the inner `EyeContactStudio` folder. You should see `main.py`, `README.md`, `PUBLISHING.md`, `requirements.txt`, `.gitignore`, `data/` and `src/` at the same level.
-3. On GitHub's new empty repository page, click the link to upload existing files. In an existing repository, choose **Add file > Upload files**.
-4. Drag the contents of the inner folder into the browser upload area, including the `data` and `src` directories. Do not drag just the outer ZIP or outer folder. Enable hidden files in File Explorer if necessary so `.gitignore` is visible.
-5. Review the staged file list. There must be no `ngc api.txt`, `.venv/`, `.env`, `runs/`, `src/vendor/`, `data/ar-sdk/`, `data/ffmpeg/`, `data/downloads/`, personal videos or large SDK archives. If you installed the app before uploading, extract a separate clean copy from the supplied ZIP instead of dragging the installed tree. Browser uploads do not apply your local `.gitignore` filtering automatically.
-6. Set the commit message to `Initial release of Eye Contact Studio v1.0.0` and click Commit changes.
-7. Return to the repository root. `README.md` should render automatically with the real UI screenshots and installation guide. Confirm that `src/frontend/index.html` and `data/Icon.ico` are browsable and the project tree is intact.
+**Preferred — Git clone (respects `.gitignore`):**
 
-Reference: https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository
+```powershell
+git clone https://github.com/<you>/eye-contact-studio.git
+# copy the contents of the release ZIP's inner EyeContactStudio\ folder
+# into the clone, then:
+git add -A
+git status            # MUST show only the ship-list in §1 — stop if you see DLLs, models, vendor/, keys, settings.json, logs
+git commit -m "Eye Contact Studio v2.0.0"
+git push origin main
+```
 
-### Alternative: GitHub Desktop
+**Alternative — browser upload:** open the new repository → *Add file →
+Upload files*. Drag the **contents** of the ZIP's inner `EyeContactStudio`
+folder (not the ZIP, not the outer folder), including hidden `.gitignore`
+(enable hidden files if needed) and the `data/`, `docs/`, `src/` trees.
+Review the staged list against §1 carefully — browser uploads do **not**
+apply `.gitignore`, so a single stray `ar-sdk` folder would publish
+gigabytes of NVIDIA binaries and breach their licence. Commit message:
+`Initial release of Eye Contact Studio v2.0.0`.
 
-Install GitHub Desktop from https://desktop.github.com/. Add the extracted folder as a local repository (initialize it if needed), commit the source files, then Publish repository. Disable the private repository checkbox. If you already created an empty remote repository, clone it first, copy the clean package contents into the clone and commit/push instead. Review staged files carefully. Do not commit dependencies downloaded during setup.
+**Alternative — GitHub Desktop:** <https://desktop.github.com/> — clone
+the empty repo, copy the ZIP contents in, review staged files, commit,
+Publish repository (leave private unchecked).
 
-## 4. Publish a downloadable release
+After pushing, verify on the repo page: README renders with screenshots,
+`src/frontend/index.html` and `data/Icon.ico` are browsable, the tree
+matches §1, and repo size is a few MB (screenshots + icon), not GB.
 
-A release provides a clear place for users to download the entire package with versioned notes. The source tree remains visible separately.
+Reference: <https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository>
 
-1. Open the repository and select **Releases** > **Create a new release** (or Draft a new release).
-2. Choose a tag and create `v1.0.0` on the default branch.
-3. Release title: `Eye Contact Studio v1.0.0`.
-4. Add the notes below (adapt only verified details).
-5. Drag the supplied ZIP into the release assets area. Do not upload a ZIP containing NVIDIA weights or user data. GitHub also automatically supplies a source archive from the tag.
-6. Save as draft until the acceptance checklist in README.md passes. Once verified, leave **This is a pre-release** unchecked and publish the v1.0.0 release. Record the actual tested configuration in the notes.
+---
 
-Suggested release notes:
+## 4. Publish the downloadable release
 
-> Eye Contact Studio is a Windows desktop application that integrates NVIDIA Maxine gaze redirection with FFmpeg video preparation and export. Version 1.0.0 includes a redesigned interface, still-frame previews, progress tracking, cancellation, dependency diagnostics and guided model installation. The original video is not modified. The NVIDIA AR SDK and its models are obtained separately from NVIDIA NGC. Windows x64 with a supported NVIDIA Tensor Core GPU is required. This is a source distribution. See README.md for requirements, setup and limitations. Add your actual validated GPU and SDK configuration before publishing.
+1. Repository → **Releases → Draft a new release**.
+2. Tag: `v2.0.0` (target the default branch).
+3. Title: `Eye Contact Studio v2.0.0`.
+4. Attach `EyeContactStudio-v2.0.0.zip` (built from the exact tagged
+   tree, §1 ship-list, no models). GitHub also auto-attaches a source
+   archive from the tag — that's fine.
+5. Keep as **draft** until the clean-machine test (README → Testing)
+   passes. Then uncheck “pre-release” and publish.
 
-Reference: https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository
+Suggested release notes (adapt only verified details; paste your actual
+tested GPU/driver/SDK/sample-commit):
+
+> Eye Contact Studio is a Windows desktop app that integrates NVIDIA
+> Maxine gaze redirection with FFmpeg preparation/export. v2.0.0 adds
+> segmented parallel processing (≈60 s segments, 1–4 at a time, live
+> per-segment progress), a validated settings system (8 themes incl.
+> Windows-following System mode, engine toggles + thresholds, encoding,
+> cleanup), a pre-flight native codec probe with automatic fallback,
+> and startup-hang/theme-clipping fixes. Output defaults to beside your
+> video as `<name>_eyecontact.mp4`; the original is never modified and
+> temp files are deleted after each job. The NVIDIA AR SDK and models
+> are downloaded separately under your own NVIDIA Developer Program
+> account — Windows x64 + supported NVIDIA Tensor Core GPU required.
+> Source distribution, not an installer. Setup: see README.
+
+Reference: <https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository>
+
+---
 
 ## 5. Repository presentation
 
-In the About section, add topics such as `python`, `computer-vision`, `gaze-redirection`, `video-processing`, `ffmpeg`, `nvidia-maxine`, `desktop-application`, `ai` and `windows`. Use the public repository URL in your GitHub profile and LinkedIn Featured/Projects sections. Link the release page for downloads. In the LinkedIn post, distinguish your application engineering from NVIDIA's pretrained model. Include a real before/after example only after you verify inference and have permission to share the footage.
+About section topics: `python`, `computer-vision`, `gaze-redirection`,
+`video-processing`, `ffmpeg`, `nvidia-maxine`, `desktop-application`,
+`ai`, `windows`. Link the repo/release from your GitHub profile and
+LinkedIn Featured/Projects. In any announcement, clearly separate your
+application engineering (orchestration, segmentation, UI, settings)
+from NVIDIA's pretrained gaze model, and only share a before/after
+example after verifying inference on footage you're permitted to share.
 
-## 6. License and third-party dependencies
+## 6. Licence and third-party terms
 
-Public visibility alone does not make the code open source. Select an application license if you want others to use, modify and redistribute your own code. MIT is one common permissive option if you own the applicable rights and agree to its terms. This package does not presume your license choice. Add the selected license through GitHub's license template or in a later commit. NVIDIA's proprietary SDK, feature weights, sample code and FFmpeg remain subject to their own terms; no license for your Python/HTML code can override those terms. Do not claim the entire technology stack is yours.
+Public visibility does **not** make code open source. Before inviting
+reuse/redistribution:
 
-## 7. Test the public download
+1. Choose a licence for *your* code (MIT is a common permissive option
+   **if** you own the applicable rights and agree to its terms) and add
+   it via GitHub's licence template as `LICENSE`, in its own commit.
+2. Remember the boundary: NVIDIA's SDK, feature weights and sample code
+   and FFmpeg remain under their own terms; your licence cannot override
+   them, and it must never be read as redistributing their binaries or
+   models (you don't — see §1).
+3. Don't imply NVIDIA endorsement of this project.
 
-Open the repository in a signed-out browser window. Verify source access, README images and the release asset download. Download into a new directory and follow the README on a clean compatible Windows computer. Do not use paths or pre-installed packages from your development machine for that clean test. A person who downloads the ZIP can inspect its code anywhere, but installation and inference require the supported environment and NVIDIA access. Document exact versions, test results and known limitations before announcing the release.
+## 7. Pre-announcement checklist
+
+- [ ] Clean-machine guided setup completed (second PC, own NGC account);
+      `--check` passes; 10–20 s clip corrected and eyeballed (no overlay
+      text, natural blinking, sync, orientation, bitrate).
+- [ ] >90 s and >5 min clips: segment plan rule, parallel progress,
+      exact duration, audio at joins; parallelism 1–4 sanity on your GPU.
+- [ ] Portrait, silent, spaced-path, cancel, repeat-job cases; originals
+      unchanged; finished job folders gone.
+- [ ] All 8 themes cycled; System follows a live Windows light/dark
+      toggle; settings persist across restart; reset returns defaults.
+- [ ] Versions recorded: `nvidia-smi`, Python, `pip show pywebview`,
+      FFmpeg, SDK Core + feature versions, sample `git rev-parse HEAD`.
+- [ ] `git status` clean of DLLs/models/vendor/keys/logs/settings;
+      old NGC key revoked/rotated.
+- [ ] Licence file added (§6); release notes carry the real tested
+      configuration; draft → publish.
+
+## 8. Test the public download
+
+In a signed-out browser window: confirm source access, README images,
+and the release asset. Download the ZIP into a fresh folder on the clean
+test machine and follow the README exactly as a stranger would — no
+reused paths, packages or credentials from your dev machine. Record exact
+versions, results and any failure modes (update README/TROUBLESHOOTING)
+before announcing.

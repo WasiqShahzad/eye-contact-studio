@@ -10,6 +10,6 @@ $link.TargetPath = $python
 $link.Arguments = '"' + (Join-Path $root 'main.py') + '"'
 $link.WorkingDirectory = $root
 $link.IconLocation = (Join-Path $root 'data\Icon.ico') + ',0'
-$link.Description = 'Eye Contact Studio 1.0.0'
+$link.Description = 'Eye Contact Studio 2.0.0'
 $link.Save()
 Write-Host 'Desktop shortcut created. If launch fails, use src\launch_windows.bat to see errors.'
